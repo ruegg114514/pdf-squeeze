@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scanpdf · 扫描 PDF 极限压缩</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">◧</span>
+    <div>
+      <h1>scanpdf</h1>
+      <p>二值化 + JBIG2 符号字典 · 跨页共享字形表</p>
+    </div>
+  </div>
+  <div class="env" id="env">检查环境…</div>
+</header>
+
+<main>
+  <!-- 左栏 -->
+  <section class="col left">
+    <div class="card drop" id="drop">
+      <div class="drop-inner">
+        <div class="drop-icon">⇩</div>
+        <strong>拖入 PDF</strong>
+        <span>或点击选择文件</span>
+      </div>
+      <input type="file" id="file" accept="application/pdf" hidden>
+    </div>
+
+    <div class="card" id="pathbox">
+      <div class="pathrow">
+        <input type="text" id="localpath" placeholder="…或粘贴本地 PDF 路径（不复制文件，直接读原位置）">
+        <button id="path-go">打开</button>
+      </div>
+      <p class="hint">浏览器拖拽会先复制一份到临时目录；填路径则原地读取，零拷贝。</p>
+    </div>
+
+    <div class="card hidden" id="fileinfo">
+      <div class="card-head">
+        <h2>源文件</h2>
+        <button class="ghost" id="clear">换一个</button>
+      </div>
+      <div class="fname" id="fname">—</div>
+      <div class="facts" id="facts"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+
+    <div class="card hidden" id="param-card">
+      <div class="card-head">
+        <h2>参数</h2>
+        <button class="ghost" id="reset">重置</button>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>二值化阈值</span>
+          <input type="range" id="threshold" min="20" max="240" step="1" value="150">
+          <output id="threshold-v">150</output>
+        </label>
+        <label class="row small">
+          <input type="checkbox" id="adaptive">
+          <span>局部自适应（Sauvola）—— 扫描有阴影/底纹/模糊时用这个</span>
+        </label>
+        <p class="hint" id="thr-hint">阈值越高黑得越多。灰度扫描 165–185 通常合适；纯二值原件填什么都一样。</p>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>重采样</span>
+          <select id="dpi">
+            <option value="0">保持原始像素</option>
+            <option value="150">150 dpi</option>
+            <option value="200">200 dpi</option>
+            <option value="256">256 dpi</option>
+            <option value="300">300 dpi</option>
+          </select>
+        </label>
+        <p class="hint">降 dpi 体积近似按平方下降，但公式下标会先糊。</p>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>符号聚类阈值 t</span>
+          <input type="range" id="t" min="0.50" max="1.00" step="0.01" value="0.85">
+          <output id="t-v">0.85</output>
+        </label>
+        <p class="hint" id="t-hint">0.85 为默认，笔画损失可忽略；低于 0.70 开始明显变瘦。</p>
+        <label class="row small">
+          <input type="checkbox" id="symbol" checked>
+          <span>启用符号字典（关闭则退回 generic，体积约大 1.6 倍）</span>
+        </label>
+        <label class="row small">
+          <input type="checkbox" id="refine">
+          <span>refinement 细化（更接近无损，收益很小）</span>
+        </label>
+        <label class="row small">
+          <input type="checkbox" id="duplicate">
+          <span>去除重复行（TPGD）</span>
+        </label>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>封面策略</span>
+          <select id="cover">
+            <option value="bw">一起二值化</option>
+            <option value="keep">保留彩色 JPEG</option>
+          </select>
+        </label>
+        <label class="row small">
+          <input type="checkbox" id="crop">
+          <span>裁掉四周空白</span>
+          <input type="number" id="crop_margin" value="30" min="0" max="200" class="num">
+          <span class="muted">px 余量</span>
+        </label>
+      </div>
+
+      <div class="group">
+        <label class="row">
+          <span>无图页</span>
+          <select id="text_pages">
+            <option value="raster">光栅化后一起压</option>
+            <option value="skip">丢弃</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>字典分组</span>
+          <select id="chunk">
+            <option value="0">全书共享一个（最省体积，最慢）</option>
+            <option value="200">每 200 页一组</option>
+            <option value="100">每 100 页一组</option>
+            <option value="50">每 50 页一组</option>
+            <option value="25">每 25 页一组</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>并行编码</span>
+          <select id="jobs">
+            <option value="0">自动（按 CPU 核数）</option>
+            <option value="1">关闭（串行）</option>
+            <option value="2">2 路</option>
+            <option value="4">4 路</option>
+            <option value="8">8 路</option>
+          </select>
+        </label>
+        <p class="hint" id="jobs-hint">并行只在「字典分组」拆成多块时生效；单组时无论开几个都是串行。</p>
+        <label class="row">
+          <span>页范围</span>
+          <input type="text" id="pages" placeholder="留空=全部，如 1-50 或 1,3,5-9">
+        </label>
+        <label class="row">
+          <span>输出到</span>
+          <input type="text" id="outdir" placeholder="留空=和源文件放一起">
+        </label>
+        <p class="hint">留空时：用路径直读 → 写到源文件旁边；拖拽上传 → 原路径不可知，只能落临时目录。</p>
+      </div>
+
+      <button class="primary" id="go">开始压缩</button>
+      <p class="hint center" id="go-hint"></p>
+    </div>
+  </section>
+
+  <!-- 右栏 -->
+  <section class="col right">
+    <div class="card idle" id="idle">
+      <div class="idle-art">
+        <div class="bar b1"></div><div class="bar b2"></div><div class="bar b3"></div>
+        <div class="arrow">→</div>
+        <div class="bar b4"></div>
+      </div>
+      <p>选一个扫描版 PDF，看看能压到多小。</p>
+      <p class="muted">典型结果：240–300 dpi 灰度扫描书 6–50 MB → 3–6 MB。</p>
+    </div>
+
+    <div class="card hidden" id="progress-card">
+      <div class="card-head"><h2 id="p-title">压缩中</h2><span class="mono" id="p-pct">0%</span></div>
+      <div class="track"><div class="fill" id="p-fill"></div></div>
+      <p class="mono dim" id="p-msg">准备中</p>
+      <p class="hint">符号字典是一次性打包的，最后阶段进度会停一会儿——正常。</p>
+    </div>
+
+    <div class="card hidden" id="result-card">
+      <div class="card-head">
+        <h2>结果</h2>
+        <button class="ghost" id="again">再压一次</button>
+      </div>
+
+      <div class="big">
+        <div class="ratio" id="r-ratio">—</div>
+        <div class="ratio-label">体积减少</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow">
+          <span class="bl">原文件</span>
+          <div class="track"><div class="fill old" id="r-old"></div></div>
+          <span class="bv mono" id="r-old-v">—</span>
+        </div>
+        <div class="barrow">
+          <span class="bl">压缩后</span>
+          <div class="track"><div class="fill new" id="r-new"></div></div>
+          <span class="bv mono" id="r-new-v">—</span>
+        </div>
+      </div>
+
+      <div class="stats" id="r-stats"></div>
+
+      <a class="primary" id="download" href="#" download>下载 PDF</a>
+
+      <div class="outbox">
+        <div class="outrow">
+          <span class="muted">输出</span>
+          <code id="r-path">—</code>
+        </div>
+        <div class="outacts">
+          <button class="ghost" id="reveal">在资源管理器中显示</button>
+          <button class="ghost" id="cleanup">清理临时文件</button>
+        </div>
+        <p class="hint" id="r-auto"></p>
+        <p class="hint" id="cleanup-msg"></p>
+      </div>
+
+      <div class="preview">
+        <div class="card-head">
+          <h2>预览对比</h2>
+          <div class="pagein">
+            <input type="number" id="pv-page" value="1" min="1">
+            <button class="ghost" id="pv-go">查看</button>
+          </div>
+        </div>
+        <div class="pv-grid">
+          <figure><img id="pv-a" alt="原页"><figcaption>原始</figcaption></figure>
+          <figure><img id="pv-b" alt="压缩后"><figcaption>压缩后</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
